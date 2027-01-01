@@ -5,7 +5,9 @@ services:
     restart: unless-stopped
     ports: ["18116:8116"]
     environment:
-      STARTUP_CODE: "" # 自建注册码
+      # 原自建注册码可用于换机。同一账号仅一台在线，新机成功接管后旧机下线。
+      # 连续 24 小时最多成功换机 2 次，换回也计次。重启或升级请先停旧实例。
+      STARTUP_CODE: "" # 自建注册码或临时配对码
       POSTGRES_PASSWORD: &db_password "" # 自设数据库密码
       POSTGRES_USER: &db_user voodoo
       POSTGRES_HOST: "postgres:5432"
