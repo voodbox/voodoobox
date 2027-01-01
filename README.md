@@ -35,26 +35,25 @@ VOODOO 帮你把想看的电影和剧集存进自己的 **115 网盘**。追剧�
 
 托管用户可以跳过本节。自建用户需要一台常开的 **Linux amd64（x86-64）** NAS 或主机，安装 Docker 和 Docker Compose v2 或更高版本，并准备一个有效的自建注册码。
 
-### 1. 下载配置，填入注册码
+### 1. 填写注册码和数据库密码
 
-在 NAS 上新建一个空目录，将 [compose.yaml](./compose.yaml) 保存到里面。如果浏览器直接显示文件内容，可以右键点击上方下载链接，选择「链接另存为」。
+在 NAS 上新建一个空目录，保存 [compose.yaml](https://raw.githubusercontent.com/voodbox/voodoobox/main/compose.yaml)，再在同一目录新建 `.env` 文件。已有旧版客户机请先看[迁移步骤](#旧版客户机如何切换数据库连接)。
 
-打开文件，把**自建注册码**粘贴到 `STARTUP_CODE: ""` 的双引号内。其他设置可以保持默认，无需另建 `.env` 文件。
+| 文件 | 需要填写的内容 |
+| --- | --- |
+| `compose.yaml` | 把自建注册码粘贴到 `STARTUP_CODE: ""` 的双引号内，首次启动会自动配对。 |
+| `.env` | 写入下面这一行，在等号后填入自己设置的数据库密码。文件名末尾不要加 `.txt`。 |
+
+```dotenv
+POSTGRES_PASSWORD=
+```
+
+建议运行 `openssl rand -hex 24` 生成密码，或用密码管理器生成至少 24 位随机字母和数字。密码会直接写入连接串，请使用字母和数字，避免 `@`、`:`、`/` 等特殊字符。使用 NAS 管理界面时，也可以在 **Compose 项目变量**中设置 `POSTGRES_PASSWORD`，无需再建 `.env`。
+
+数据库密码只填一次。客户机通过 Docker 桥接网络连接 `postgres:5432`，只把客户机的 `18116` 端口映射到 NAS。无需改动 `DATABASE_URL` 或开放数据库端口。
 
 > [!IMPORTANT]
 > 同一个自建注册码可以配对一台客户机、绑定一个 Telegram 账号，各一次，顺序不限。首次成功即开通会员。请在注册码和会员均有效时完成两步。托管注册码不能启动客户机。
-
-<details>
-<summary>可选 · 自己设置数据库密码</summary>
-
-默认在首次建库时生成随机密码。如需自定，在**第一次启动前**修改 `postgres` 下的两行。
-
-1. 删除 `POSTGRES_PASSWORD_FILE` 这一行。
-2. 删除下一行 `POSTGRES_PASSWORD` 前的井号和紧随其后的空格，让它与 `POSTGRES_USER` 对齐，再在双引号里填入自己的密码。建议用密码管理器生成至少 24 位的随机字母和数字。
-
-两项只能保留一项。数据库不开放网络端口，客户机通过本地套接字连接，无需修改 `DATABASE_URL`。此密码只用于初始化数据库账号，客户机管理密码在首次访问时另设。已有数据库不会因修改 Compose 而改密，详见 [PostgreSQL 镜像说明](https://github.com/docker-library/docs/blob/master/postgres/README.md#environment-variables)。
-
-</details>
 
 ### 2. 启动并设置管理密码
 
@@ -66,7 +65,7 @@ docker compose up -d
 docker compose ps
 ```
 
-等到 `postgres` 显示 `healthy`、`client` 显示 `Up`，在可信局域网打开 **`http://NAS的局域网IP:18116`**，例如 `http://192.168.1.100:18116`。首次访问请立即设置至少 10 个字符的管理密码。请勿将管理端口转发到公网。
+等到 `postgres` 显示 `healthy`、`client` 显示 `Up`，在可信局域网打开 **`http://NAS的局域网IP:18116`**，例如 `http://192.168.1.100:18116`。首次访问请立即设置至少 10 个字符的管理密码。请为后台和数据库使用不同的密码。请勿将管理端口转发到公网。
 
 如果端口冲突，只需将 `18116:8116` 左侧的 `18116` 改为空闲端口，重新部署后用新端口访问。
 
@@ -81,7 +80,7 @@ docker compose ps
 
 ### 4. 备份和更新
 
-在原项目目录执行 `docker compose stop`，将 `compose.yaml`、`config/` 和 `database/` 一起备份并妥善保管。请务必保留 `config/master.key`，可跳过临时目录 `config/run/`。
+在原项目目录执行 `docker compose stop`，将 `compose.yaml`、`.env`、`config/` 和 `database/` 一起备份并妥善保管。务必保留 `config/master.key`。通过 NAS 项目变量设置的密码也要另行保存。
 
 备份完成后，在原目录执行以下命令更新客户机。日常更新无需重新下载配置文件或再次配对。
 
@@ -89,6 +88,20 @@ docker compose ps
 docker compose pull client
 docker compose up -d
 ```
+
+### 旧版客户机如何切换数据库连接
+
+如果原配置里有 `host=/config/run`，日常更新仍可沿用原文件。要改用桥接网络，请先保留原配置并按以下步骤操作。**只改 `.env` 不会改变已有数据库的密码。**
+
+1. 在原项目目录执行 `docker compose stop`，备份原配置、`config/` 和 `database/`。确认备份完成后再继续。
+2. 仍用**原来的** Compose，执行 `docker compose up -d postgres`。等待数据库显示 `healthy`，再执行下面的命令。按提示输入两次新数据库密码，输入时不会显示字符。
+
+   ```sh
+   docker compose exec postgres psql -U voodoo -d voodoo -c '\password voodoo'
+   ```
+
+3. 确认改密成功后执行 `docker compose stop postgres`。将同一密码填入 `.env`，再换用新版 `compose.yaml`。保留原项目名、端口设置和两个数据目录。已配对的客户机请将 `STARTUP_CODE` 留空。
+4. 执行 `docker compose up -d`，用原管理密码登录，确认配对状态和 115 接收目录。若出现数据库认证错误，先核对 `.env` 与刚才设置的密码是否一致，请勿删除 `database/`。
 
 ## 常见问题
 
