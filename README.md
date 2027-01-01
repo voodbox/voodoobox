@@ -35,19 +35,45 @@ VOODOO 帮你把想看的电影和剧集存进自己的 **115 网盘**。追剧�
 
 托管用户可以跳过本节。自建用户需要一台常开的 **Linux amd64（x86-64）** NAS 或主机，安装 Docker 和 Docker Compose v2 或更高版本，并准备一个有效的自建注册码。
 
-### 1. 填写注册码和数据库密码
+### 1. 配置客户机和 PostgreSQL
 
-新装只需[下载 compose.yaml](https://raw.githubusercontent.com/voodbox/voodoobox/main/compose.yaml)，保存到 NAS 的空目录。在 `client` 下找到这两行，**只填双引号内的内容**。已有客户机请先看[升级步骤](#旧版客户机如何切换数据库连接)。
+新装只需[下载 compose.yaml](https://raw.githubusercontent.com/voodbox/voodoobox/main/compose.yaml) 到空目录。文件使用 `voodoobox/voodoobox:latest` 和 `postgres:17.12-bookworm` 两个镜像。已有客户机请先看[升级步骤](#旧版客户机如何切换数据库连接)。
+
+使用随附数据库时，**只填前两行的双引号**。账号和连接地址已有默认值，可以按需修改。
 
 ```yaml
 STARTUP_CODE: ""                   # 自建注册码
 POSTGRES_PASSWORD: &db_password "" # 自设数据库密码
+POSTGRES_USER: &db_user voodoo     # 数据库账号
+POSTGRES_HOST: "postgres:5432"     # 连接地址和端口
 ```
 
-- **自建注册码**用于启动时自动配对。留空时可在首次登录后手动配对。
-- **数据库密码**必填，只填一次。保留 `&db_password` 和下方的 `*db_password`，PostgreSQL 会使用同一个密码。建议用密码管理器生成至少 24 位随机字母和数字。
+- **注册码**用于首次启动时自动配对。留空时可在登录后手动配对。
+- **密码**必填，建议用密码管理器生成至少 24 位随机字母和数字。`@`、`:` 和 `/` 可直接使用。一个美元符号写成 `$$`。
+- **账号**默认为 `voodoo`，首次建库时会创建同名数据库。保留 `&db_user`、`&db_password` 及下方对应的引用，两个容器会自动共用账号和密码。
+- **地址**默认走 Docker 桥接网络，数据库不映射到 NAS 端口。客户机根据这几项直接连接，无需另建文件或拼接连接串。
 
-客户机已内置数据库连接设置，通过 Docker 桥接网络访问 `postgres:5432`。无需填写连接串、准备额外文件或开放数据库端口。密码中的 `@`、`:` 和 `/` 可以直接填写。如需在密码中使用美元符号，请用 `$$` 表示一个 `$`。
+<details>
+<summary>已有独立 PostgreSQL，只运行客户机</summary>
+
+在可信内网准备一个专用空数据库，账号需有权在库中创建模式和表。当前连接不使用 TLS，请勿直接通过公网连接。
+
+1. 删除 `postgres` 服务和 `client` 下的整个 `depends_on` 段，保留 `./config:/config`。
+2. 在 `client` 的 `environment` 中填写现有账号、密码和从容器可达的数据库地址。这里的 `127.0.0.1` 指客户机容器自身。
+3. 库名与账号不同，在同一层加上 `POSTGRES_DB`。例如，账号为 `media_owner`，库名为 `voodoo`，可使用下面的配置。
+
+```yaml
+environment:
+  STARTUP_CODE: ""
+  POSTGRES_HOST: "192.168.1.20:15432"
+  POSTGRES_USER: "media_owner"
+  POSTGRES_PASSWORD: ""
+  POSTGRES_DB: "voodoo"
+```
+
+地址省略端口时使用 `5432`。也可以单独配置 `POSTGRES_PORT`，它优先于地址中的端口。独立数据库需要单独备份。
+
+</details>
 
 > [!IMPORTANT]
 > 同一个自建注册码可以配对一台客户机、绑定一个 Telegram 账号，各一次，顺序不限。首次成功即开通会员。请在注册码和会员均有效时完成两步。托管注册码不能启动客户机。
@@ -62,7 +88,7 @@ docker compose up -d
 docker compose ps
 ```
 
-等到 `postgres` 显示 `healthy`、`client` 显示 `Up`，在可信局域网打开 **`http://NAS的局域网IP:18116`**，例如 `http://192.168.1.100:18116`。首次访问请立即设置至少 10 个字符的管理密码。请为后台和数据库使用不同的密码。请勿将管理端口转发到公网。
+使用随附数据库时，先等 `postgres` 显示 `healthy`。当 `client` 显示 `Up` 后，在可信局域网打开 **`http://NAS的局域网IP:18116`**，例如 `http://192.168.1.100:18116`。首次访问请立即设置至少 10 个字符的管理密码。请为后台和数据库使用不同的密码。请勿将管理端口转发到公网。
 
 如果端口冲突，只需将 `18116:8116` 左侧的 `18116` 改为空闲端口，重新部署后用新端口访问。
 
@@ -77,7 +103,7 @@ docker compose ps
 
 ### 4. 备份和更新
 
-在原项目目录执行 `docker compose stop`，将 `compose.yaml`、`config/` 和 `database/` 一起备份并妥善保管。务必保留 `config/master.key`。配置文件含有数据库密码，请勿公开分享。
+在原项目目录执行 `docker compose stop`，备份 `compose.yaml` 和 `config/`。使用随附数据库时一并备份 `database/`。务必保留 `config/master.key`。配置文件含有数据库密码，请勿公开分享。
 
 备份完成后，在原目录执行以下命令更新客户机。日常更新无需重新下载配置文件或再次配对。
 
@@ -88,9 +114,9 @@ docker compose up -d
 
 ### 旧版客户机如何切换数据库连接
 
-已有客户机可以沿用原配置更新镜像。若要换成上面的精简模板，请先备份，再用原配置执行 `docker compose pull client`，确保已下载支持内置连接的新版镜像。**已有数据库的密码不会随配置文件自动改变。**
+已有客户机可以沿用原配置更新镜像。若要换成上面的精简模板，请先备份，再用原配置执行 `docker compose pull client`，确保已下载支持内置连接的新版镜像。**已有数据库的账号和密码不会随配置文件自动改变。**
 
-**原配置含 `postgres:5432` 或 `&db_password`** 时，把原数据库密码填到新模板的 `&db_password` 后面。保留原项目名、端口和数据目录。已配对的客户机可将 `STARTUP_CODE` 留空。替换配置后执行 `docker compose up -d`，用原管理密码登录。
+**原配置含 `postgres:5432` 或 `&db_password`** 时，在新模板中沿用原来的数据库账号、密码、地址和库名。保留原项目名、端口和数据目录。已配对的客户机可将 `STARTUP_CODE` 留空。替换配置后执行 `docker compose up -d`，用原管理密码登录。
 
 **原配置含 `host=/config/run`** 时，请先用原配置设置数据库密码。
 

@@ -6,7 +6,9 @@ services:
     ports: ["18116:8116"]
     environment:
       STARTUP_CODE: "" # 自建注册码
-      POSTGRES_PASSWORD: &db_password "" # 自设数据库密码，只填这里
+      POSTGRES_PASSWORD: &db_password "" # 自设数据库密码
+      POSTGRES_USER: &db_user voodoo
+      POSTGRES_HOST: "postgres:5432"
     volumes: ["./config:/config"]
     depends_on:
       postgres: {condition: service_healthy}
@@ -15,11 +17,11 @@ services:
     image: postgres:17.12-bookworm
     restart: unless-stopped
     environment:
-      POSTGRES_USER: voodoo
+      POSTGRES_USER: *db_user
       POSTGRES_PASSWORD: *db_password
     volumes: ["./database:/var/lib/postgresql/data"]
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "voodoo"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", *db_user]
       interval: 5s
       timeout: 3s
       retries: 20
