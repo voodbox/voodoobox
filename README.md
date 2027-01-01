@@ -25,64 +25,40 @@ VOODOO 帮你把想看的电影和剧集存进自己的 **115 网盘**。追剧�
 | 接收方式 | 适合谁 | 接下来怎么做 |
 | --- | --- | --- |
 | **托管接收** | 希望直接用手机操作，无需维护设备 | 在小程序「我的 → 接收账号与目录」扫码授权 115，选择接收目录并保存。关闭小程序后仍可自动接收。 |
-| **自建客户机** | 有常开 NAS 或 Linux 主机，希望在本机管理网盘授权 | 按下方教程部署客户机，在客户机上授权 115、设置目录，并保持设备在线。 |
+| **自建客户机** | 有常开 NAS 或 Linux 主机，希望在本机管理网盘授权 | [下载 Compose](https://raw.githubusercontent.com/voodbox/voodoobox/main/compose.yaml)，按[部署教程](#docker-部署自建客户机)启动客户机，授权 115 并设置目录。 |
 
 完成网盘授权后，可以先**试收一集**。打开一部已有资源的剧集，选好版本和集数，确认收取。等「接收」显示成功，再到 115 的目标目录核对文件。要继续追更，回到作品详情订阅对应的季即可。
 
 ## Docker 部署自建客户机
 
-**托管用户可以跳过本节。** 自建用户请先准备以下三项。
+**[下载 compose.yaml](https://raw.githubusercontent.com/voodbox/voodoobox/main/compose.yaml) · [查看配置](./compose.yaml) · [Docker Hub](https://hub.docker.com/r/voodoobox/voodoobox)**
 
-- 一台常开的 NAS 或 Linux 主机。当前 [Docker Hub 客户机镜像](https://hub.docker.com/r/voodoobox/voodoobox) 支持 **Linux amd64（x86-64）**。
-- 已安装的 Docker 和 [Docker Compose](https://docs.docker.com/compose/gettingstarted/)。
-- 一个有效的自建注册码。
+托管用户可以跳过本节。自建用户需要一台常开的 **Linux amd64（x86-64）** NAS 或主机，安装 Docker 和 Docker Compose v2 或更高版本，并准备一个有效的自建注册码。
+
+### 1. 下载配置，填入注册码
+
+在 NAS 上新建一个空目录，将 [compose.yaml](./compose.yaml) 保存到里面。如果浏览器直接显示文件内容，可以右键点击上方下载链接，选择「链接另存为」。
+
+打开文件，把**自建注册码**粘贴到 `STARTUP_CODE: ""` 的双引号内。其他设置可以保持默认，无需另建 `.env` 文件。
 
 > [!IMPORTANT]
-> 同一个自建注册码用于绑定一个 Telegram 账号和配对一台客户机，各一次，顺序不限。请在注册码和会员均有效时完成两步。托管注册码不能用于自建客户机。
+> 同一个自建注册码可以配对一台客户机、绑定一个 Telegram 账号，各一次，顺序不限。首次成功即开通会员。请在注册码和会员均有效时完成两步。托管注册码不能启动客户机。
 
-### 1. 创建 Compose 项目
+<details>
+<summary>可选 · 自己设置数据库密码</summary>
 
-在 NAS 上新建一个空目录，例如 `voodoo`，将以下内容保存为 `compose.yaml`。把自建注册码填入 `STARTUP_CODE` 的双引号内，首次启动会自动配对。也可以留空，登录后再手动填写。
+默认在首次建库时生成随机密码。如需自定，在**第一次启动前**修改 `postgres` 下的两行。
 
-```yaml
-name: voodoo-client
-services:
-  client:
-    image: voodoobox/voodoobox:latest
-    restart: unless-stopped
-    ports:
-      - "18116:8116"
-    environment:
-      STARTUP_CODE: ""
-      DATABASE_URL: "host=/config/run user=voodoo dbname=voodoo"
-    volumes:
-      - ./config:/config
-    depends_on:
-      postgres:
-        condition: service_healthy
+1. 删除 `POSTGRES_PASSWORD_FILE` 这一行。
+2. 删除下一行 `POSTGRES_PASSWORD` 前的井号和紧随其后的空格，让它与 `POSTGRES_USER` 对齐，再在双引号里填入自己的密码。建议用密码管理器生成至少 24 位的随机字母和数字。
 
-  postgres:
-    image: postgres:17.12-bookworm
-    restart: unless-stopped
-    network_mode: none
-    command: ["postgres", "-c", "listen_addresses=", "-c", "unix_socket_permissions=0700"]
-    environment:
-      POSTGRES_USER: voodoo
-      POSTGRES_DB: voodoo
-      POSTGRES_PASSWORD_FILE: /proc/sys/kernel/random/uuid
-    volumes:
-      - ./database:/var/lib/postgresql/data
-      - ./config/run:/var/run/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "grep -qx postgres /proc/1/comm && pg_isready -U voodoo -d voodoo"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-```
+两项只能保留一项。数据库不开放网络端口，客户机通过本地套接字连接，无需修改 `DATABASE_URL`。此密码只用于初始化数据库账号，客户机管理密码在首次访问时另设。已有数据库不会因修改 Compose 而改密，详见 [PostgreSQL 镜像说明](https://github.com/docker-library/docs/blob/master/postgres/README.md#environment-variables)。
 
-### 2. 启动服务
+</details>
 
-使用 NAS 的 Compose 管理界面导入并启动项目，或在 `compose.yaml` 所在目录执行以下命令。
+### 2. 启动并设置管理密码
+
+通过 NAS 的 Compose 管理界面导入并启动项目，或在 `compose.yaml` 所在目录执行以下命令。
 
 ```sh
 docker compose pull
@@ -90,22 +66,24 @@ docker compose up -d
 docker compose ps
 ```
 
-等到 `postgres` 显示 `healthy`、`client` 显示 `Up`，再打开管理页。如果端口冲突，只需把 `18116:8116` 左侧的 `18116` 改成空闲端口，访问时也使用新端口。
+等到 `postgres` 显示 `healthy`、`client` 显示 `Up`，在可信局域网打开 **`http://NAS的局域网IP:18116`**，例如 `http://192.168.1.100:18116`。首次访问请立即设置至少 10 个字符的管理密码。请勿将管理端口转发到公网。
 
-### 3. 配对并授权 115
+如果端口冲突，只需将 `18116:8116` 左侧的 `18116` 改为空闲端口，重新部署后用新端口访问。
 
-1. 在可信局域网中打开 `http://NAS的局域网IP:18116`，例如 `http://192.168.1.100:18116`，立即设置至少 10 个字符的管理密码。请勿将管理端口暴露到公网。
-2. 在「接收设置 → 服务机连接」确认设备已绑定。如果部署时留空了启动码，在这里输入自建注册码完成配对。
-3. 打开「接收设置 → 115 账号与目录」，授权自己的 115 账号，选择接收目录并保存。
-4. 在「接收设置 → 接收偏好」设置版本优先级，然后从「资源发现」选择作品试收，前往「接收记录」查看结果。
+### 3. 绑定 Telegram，授权 115
 
-配对成功后，可将 `STARTUP_CODE` 恢复为 `""` 并重新部署。保留原有数据目录，正常重启无需再次配对。不要分享含注册码的配置文件或截图。
+1. 在客户机「接收设置 → 服务机连接」确认已自动配对。如果之前没有填写启动码，可以在这里补填自建注册码。
+2. 如果还没绑定 Telegram，打开 [@voodoobox_bot](https://t.me/voodoobox_bot) 的小程序，在「我的 → 兑换 / 绑定账号 → 注册账号」填入同一个注册码，或私聊机器人发送 `/register 你的注册码`。
+3. 在客户机「接收设置 → 115 账号与目录」授权 115，选择接收目录并保存。
+4. 在「资源发现」选择作品试收，打开「接收记录」查看结果，再到 115 的接收目录核对文件。
 
-### 4. 更新与备份
+配对成功后，可将 `STARTUP_CODE` 清空为 `""` 并执行 `docker compose up -d`。只要保留原有数据目录，重启后就能继续使用。请勿分享填过注册码或密码的配置和截图。
 
-更新或迁移前，先在项目目录执行 `docker compose stop`，备份 `config/`（包括 `master.key`，可跳过 `run/`）和 `database/`。请妥善保管备份，保留原有目录及挂载路径。
+### 4. 备份和更新
 
-完成备份后，在原项目目录执行以下命令更新客户机并启动服务。
+在原项目目录执行 `docker compose stop`，将 `compose.yaml`、`config/` 和 `database/` 一起备份并妥善保管。请务必保留 `config/master.key`，可跳过临时目录 `config/run/`。
+
+备份完成后，在原目录执行以下命令更新客户机。日常更新无需重新下载配置文件或再次配对。
 
 ```sh
 docker compose pull client

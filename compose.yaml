@@ -1,0 +1,30 @@
+name: voodoo-client
+services:
+  client:
+    image: voodoobox/voodoobox:latest
+    restart: unless-stopped
+    ports: ["18116:8116"]
+    environment:
+      STARTUP_CODE: "" # 填入自建注册码，首次启动自动配对
+      DATABASE_URL: host=/config/run user=voodoo dbname=voodoo
+    volumes: ["./config:/config"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  postgres:
+    image: postgres:17.12-bookworm
+    restart: unless-stopped
+    network_mode: none
+    command: postgres -c listen_addresses= -c unix_socket_permissions=0700
+    environment:
+      POSTGRES_USER: voodoo
+      POSTGRES_PASSWORD_FILE: /proc/sys/kernel/random/uuid
+      # POSTGRES_PASSWORD: "" # 首次建库可自定密码，启用此行时删除上一行
+    volumes:
+      - ./database:/var/lib/postgresql/data
+      - ./config/run:/var/run/postgresql
+    healthcheck:
+      test: grep -qx postgres /proc/1/comm && pg_isready -U voodoo
+      interval: 5s
+      timeout: 3s
+      retries: 20
