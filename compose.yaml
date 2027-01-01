@@ -5,8 +5,13 @@ services:
     restart: unless-stopped
     ports: ["18116:8116"]
     environment:
-      STARTUP_CODE: "" # 填入自建注册码，首次启动自动配对
-      DATABASE_URL: "postgres://voodoo:${POSTGRES_PASSWORD:?请在 .env 设置数据库密码}@postgres:5432/voodoo?sslmode=disable"
+      STARTUP_CODE: "" # 自建注册码
+      POSTGRES_PASSWORD: &db_password "" # 自设数据库密码，只填这里
+    entrypoint:
+      - /usr/bin/env
+      - -S
+      - "DATABASE_URL=postgres://voodoo:$${POSTGRES_PASSWORD}@postgres:5432/voodoo?sslmode=disable"
+      - /usr/local/bin/media115-client
     volumes: ["./config:/config"]
     depends_on:
       postgres: {condition: service_healthy}
@@ -17,7 +22,7 @@ services:
     environment:
       POSTGRES_DB: voodoo
       POSTGRES_USER: voodoo
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?请在 .env 设置数据库密码}"
+      POSTGRES_PASSWORD: *db_password
     volumes: ["./database:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "voodoo", "-d", "voodoo"]
