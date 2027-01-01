@@ -35,26 +35,26 @@ VOODOO 帮你把想看的电影和剧集存进自己的 **115 网盘**。追剧�
 
 托管用户可以跳过本节。自建用户需要一台常开的 **Linux amd64（x86-64）** NAS 或主机，安装 Docker 和 Docker Compose v2 或更高版本，并准备一个有效的自建注册码。
 
-### 1. 在一个文件里填好两项
+### 1. 填写注册码和数据库密码
 
-新装只需 [下载 compose.yaml](https://raw.githubusercontent.com/voodbox/voodoobox/main/compose.yaml)，保存到 NAS 的空目录。打开文件，在 `client` 下找到相邻的两行，只改双引号里的内容。已有客户机请先看[迁移步骤](#旧版客户机如何切换数据库连接)。
+新装只需[下载 compose.yaml](https://raw.githubusercontent.com/voodbox/voodoobox/main/compose.yaml)，保存到 NAS 的空目录。在 `client` 下找到这两行，**只填双引号内的内容**。已有客户机请先看[升级步骤](#旧版客户机如何切换数据库连接)。
 
 ```yaml
-STARTUP_CODE: ""                   # 填自建注册码
-POSTGRES_PASSWORD: &db_password ""  # 填自设数据库密码
+STARTUP_CODE: ""                   # 自建注册码
+POSTGRES_PASSWORD: &db_password "" # 自设数据库密码
 ```
 
-- **自建注册码**用于首次启动时自动配对。
-- **数据库密码**只填一次。建议用密码管理器生成至少 24 位随机字母和数字，或运行 `openssl rand -hex 24`。请保留 `&db_password` 和下方的 `*db_password`，两个容器会共用这个密码。密码会写入连接串，请避免 `@`、`:`、`/`、`$` 等特殊字符。
+- **自建注册码**用于启动时自动配对。留空时可在首次登录后手动配对。
+- **数据库密码**必填，只填一次。保留 `&db_password` 和下方的 `*db_password`，PostgreSQL 会使用同一个密码。建议用密码管理器生成至少 24 位随机字母和数字。
 
-无需额外配置文件或项目变量。客户机在 Docker 桥接网络内连接 `postgres:5432`，NAS 只映射客户机的 `18116` 端口。
+客户机已内置数据库连接设置，通过 Docker 桥接网络访问 `postgres:5432`。无需填写连接串、准备额外文件或开放数据库端口。密码中的 `@`、`:` 和 `/` 可以直接填写。如需在密码中使用美元符号，请用 `$$` 表示一个 `$`。
 
 > [!IMPORTANT]
 > 同一个自建注册码可以配对一台客户机、绑定一个 Telegram 账号，各一次，顺序不限。首次成功即开通会员。请在注册码和会员均有效时完成两步。托管注册码不能启动客户机。
 
 ### 2. 启动并设置管理密码
 
-通过 NAS 的 Compose 管理界面导入并启动项目，或在 `compose.yaml` 所在目录执行以下命令。
+在 NAS 的 Compose 管理界面导入文件，拉取最新镜像并启动。使用命令行时，在 `compose.yaml` 所在目录执行以下命令。
 
 ```sh
 docker compose pull
@@ -88,11 +88,11 @@ docker compose up -d
 
 ### 旧版客户机如何切换数据库连接
 
-日常更新可以继续用原配置。切换到单文件部署前，请先停机备份原配置和数据。**已有数据库的密码不会随配置文件自动改变。**
+已有客户机可以沿用原配置更新镜像。若要换成上面的精简模板，请先备份，再用原配置执行 `docker compose pull client`，确保已下载支持内置连接的新版镜像。**已有数据库的密码不会随配置文件自动改变。**
 
-**已经通过 `postgres:5432` 连接的用户**，把原数据库密码填到新版 `&db_password` 后面的双引号内，保留原项目名、端口和数据目录。已完成配对的客户机可将 `STARTUP_CODE` 留空。在原目录执行 `docker compose up -d`，确认可以用原管理密码登录。
+**原配置含 `postgres:5432` 或 `&db_password`** 时，把原数据库密码填到新模板的 `&db_password` 后面。保留原项目名、端口和数据目录。已配对的客户机可将 `STARTUP_CODE` 留空。替换配置后执行 `docker compose up -d`，用原管理密码登录。
 
-**原配置含 `host=/config/run` 的用户**，请按以下步骤迁移。
+**原配置含 `host=/config/run`** 时，请先用原配置设置数据库密码。
 
 1. 在原项目目录执行 `docker compose stop`，备份原配置、`config/` 和 `database/`。确认备份完成后再继续。
 2. 仍用**原来的** Compose，执行 `docker compose up -d postgres`。等待数据库显示 `healthy`，再执行下面的命令。按提示输入两次新数据库密码，输入时不会显示字符。
