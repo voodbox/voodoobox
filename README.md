@@ -37,9 +37,9 @@ VOODOO 帮你把想看的电影和剧集存进自己的 **115 网盘**。追剧�
 
 ### 1. 配置客户机和 PostgreSQL
 
-新装只需[下载 compose.yaml](https://raw.githubusercontent.com/voodbox/voodoobox/main/compose.yaml) 到空目录。文件使用 `voodoobox/voodoobox:latest` 和 `postgres:17.12-bookworm` 两个镜像。已有客户机请先看[升级步骤](#旧版客户机如何切换数据库连接)。
+新装只需[下载 compose.yaml](https://raw.githubusercontent.com/voodbox/voodoobox/main/compose.yaml) 到空目录。文件使用 `voodoobox/voodoobox:latest` 和 `postgres:17.12-bookworm` 两个镜像。已有客户机请先看[旧版升级](#旧版升级或手动更新)，保留原有配置和数据。
 
-使用随附数据库时，**只填前两行的双引号**。账号和连接地址已有默认值，可以按需修改。
+使用随附数据库时，**只需在 `client` 的 `environment` 下填写注册码和数据库密码**，无需另建 `.env` 文件。账号和连接地址已有默认值，可以按需修改。
 
 ```yaml
 STARTUP_CODE: ""                   # 自建注册码
@@ -52,6 +52,9 @@ POSTGRES_HOST: "postgres:5432"     # 连接地址和端口
 - **密码**必填，建议用密码管理器生成至少 24 位随机字母和数字。`@`、`:` 和 `/` 可直接使用。一个美元符号写成 `$$`。
 - **账号**默认为 `voodoo`，首次建库时会创建同名数据库。保留 `&db_user`、`&db_password` 及下方对应的引用，两个容器会自动共用账号和密码。
 - **地址**默认走 Docker 桥接网络，数据库不映射到 NAS 端口。客户机根据这几项直接连接，无需另建文件或拼接连接串。
+
+> [!WARNING]
+> 模板默认把 `/var/run/docker.sock` 挂载到客户机，供一键更新和自动更新使用。该权限允许容器管理宿主机 Docker，请仅在可信主机上部署，并限制后台访问。只需检查版本时，可删除 `- /var/run/docker.sock:/var/run/docker.sock` 这一行，保留 `- ./config:/config`。详见 [Docker 权限说明](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)。
 
 <details>
 <summary>已有独立 PostgreSQL，只运行客户机</summary>
@@ -88,7 +91,7 @@ docker compose up -d
 docker compose ps
 ```
 
-使用随附数据库时，先等 `postgres` 显示 `healthy`。当 `client` 显示 `Up` 后，在可信局域网打开 **`http://NAS的局域网IP:18116`**，例如 `http://192.168.1.100:18116`。首次访问请立即设置至少 10 个字符的管理密码。请为后台和数据库使用不同的密码。请勿将管理端口转发到公网。
+使用随附数据库时，先等 `postgres` 显示 `healthy`。当 `client` 也显示 `healthy` 后，在可信局域网打开 **`http://NAS的局域网IP:18116`**，例如 `http://192.168.1.100:18116`。首次访问请立即设置至少 10 个字符的管理密码。后台没有默认密码，请为后台和数据库设置不同的密码，勿将管理端口转发到公网。
 
 如果端口冲突，只需将 `18116:8116` 左侧的 `18116` 改为空闲端口，重新部署后用新端口访问。
 
@@ -112,14 +115,53 @@ docker compose ps
 
 ### 4. 备份和更新
 
-在原项目目录执行 `docker compose stop`，备份 `compose.yaml` 和 `config/`。使用随附数据库时一并备份 `database/`。务必保留 `config/master.key`。配置文件含有数据库密码，请勿公开分享。
+**先备份。** 选择没有接收任务的时段，在原项目目录执行 `docker compose stop`，备份 `compose.yaml` 和整个 `config/`，特别是 `config/master.key`。使用随附数据库时一并备份 `database/`，独立数据库请单独备份。备份完成后执行 `docker compose start`，等待服务恢复正常。请妥善保存备份，勿公开配置或密钥。
 
-备份完成后，在原目录执行以下命令更新客户机。日常更新无需重新下载配置文件或再次配对。
+#### 从后台更新
+
+1. 打开「系统设置 → 检查更新」，点击「检查更新」。这一步只查询 Docker Hub 的版本信息。
+2. 发现新版后，确认没有正在接收的任务，点击「立即更新 → 确认更新」。客户机切换时页面会短暂断开，PostgreSQL 继续运行。等待页面自动重连，看到「更新完成」后点击「重新加载页面」。
+3. 如需定时安装，在同一页打开「自动更新」，选择每 6、12 或 24 小时检查一次并保存。**自动更新默认关闭，开启后发现新版会自动安装。**
+
+新版未能正常启动时，更新程序会尝试恢复旧容器。恢复容器不会撤销数据库变更，请保留升级前的完整备份。
+
+#### 检查更新需要代理时
+
+在「系统设置 → 网络与代理」填写客户机容器能访问的 HTTP 代理地址。需要用户名和密码时展开「代理认证」。在「使用此代理的服务」中确认已勾选 **Docker Hub（检查更新）**，点击「保存网络设置」，再回到「检查更新」重试。此项默认勾选，填入代理地址后生效。容器中的 `127.0.0.1` 指向容器自身，使用 NAS 上的代理时请填写容器可访问的 NAS 地址和代理端口。
+
+如果能查到版本却拉取失败，在 NAS 的项目目录中执行 `docker compose pull client` 查看报错。客户机里的代理选项用于检查版本和安装前复核，镜像由宿主机 Docker 引擎拉取。若拉取也需代理，请在 NAS 的容器管理器中单独配置，或参考 [Docker 引擎代理设置](https://docs.docker.com/engine/daemon/proxy/)。
+
+#### 旧版升级或手动更新
+
+旧版没有「检查更新」页面，或需要先升级才能使用 Docker Hub 代理选项时，请手动更新一次。保留原项目名、端口、账号、密码和数据目录。需要调整数据库连接时，先看[数据库迁移步骤](#旧版客户机如何切换数据库连接)。
+
+要在页面安装更新，请确认 `client` 使用 `voodoobox/voodoobox:latest`，并在已有的 `volumes` 中加入 Docker 套接字。新版模板已包含此挂载。旧模板若使用行内列表，可按下面的格式展开，已有的其他挂载也要保留。
+
+```yaml
+    volumes:
+      - ./config:/config
+      - /var/run/docker.sock:/var/run/docker.sock
+```
+
+确认数据库正在运行，在原 Compose 目录中只更新客户机。
 
 ```sh
 docker compose pull client
-docker compose up -d
+docker compose up -d --no-deps client
+docker compose ps
 ```
+
+等客户机显示 `healthy` 后，用原管理密码登录，核对服务机连接、115 账号和接收目录。正常升级无需重新配对。固定镜像版本、自定义容器主机名、静态 IP、多个网络或未挂载 Docker 套接字的部署，请继续使用手动更新。固定镜像版本时，先将镜像标签改为目标版本。
+
+### 外部程序接入
+
+在已配对的客户机打开「系统设置 → 外部访问」，复制客户机地址，生成并保存专用密钥。页面提供请求参数、响应示例和可复制的命令。首次连接建议先验证额度查询，不扣次数。
+
+- 将 `POST /openapi/v1/limits` 发到客户机地址，请求体填 `{}`，请求头设置 `Content-Type: application/json`。
+- 使用 `Authorization: Bearer <OpenAPI Key>` 或 `X-API-Key: <OpenAPI Key>`，将占位符替换为刚保存的密钥。
+- 收到本账号的额度数据后，再按需使用查询资源、收取和任务状态接口。
+
+收取会提交真实任务。「授权转存与离线」默认关闭，开启后持有密钥的程序可以转存 115 分享或添加离线任务。请只交给可信程序，跨网络调用使用 HTTPS，切勿向外部程序提供管理密码、注册码或 115 Cookie。
 
 ### 旧版客户机如何切换数据库连接
 
@@ -147,7 +189,7 @@ docker compose up -d
 
 **更换 NAS 时还能用原来的注册码吗？**
 
-原注册码完成设备配对后不能重复使用。用已绑定的 Telegram 账号在「我的 → 接收账号与目录」生成设备配对码，或私聊 [@voodoobox_bot](https://t.me/voodoobox_bot) 发送 `/pair` 领取。在 10 分钟内将配对码填入新客户机的「服务机连接」。新设备配对成功后，原设备会断开。
+可以。会员有效且原自建注册码未撤销时，可继续用原码[换机或切回旧机](#换机或切回旧机)。成功换机后旧机下线，任意连续 24 小时最多成功换机两次。
 
 **在哪里看更新或反馈问题？**
 

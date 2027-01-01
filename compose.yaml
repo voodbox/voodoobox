@@ -5,13 +5,17 @@ services:
     restart: unless-stopped
     ports: ["18116:8116"]
     environment:
-      # 原自建注册码可用于换机。同一账号仅一台在线，新机成功接管后旧机下线。
-      # 连续 24 小时最多成功换机 2 次，换回也计次。重启或升级请先停旧实例。
+      # 换机可继续用原自建注册码，无需另购。新机配对成功后旧机下线。
+      # 同一账号任意连续 24 小时最多成功换机 2 次，换回也算。首次配对和正常重启、重连、升级不计次。
+      # 相同配置的新实例接管在线实例也算换机，重启或升级请先停止旧实例。
       STARTUP_CODE: "" # 自建注册码或临时配对码
       POSTGRES_PASSWORD: &db_password "" # 自设数据库密码
       POSTGRES_USER: &db_user voodoo
       POSTGRES_HOST: "postgres:5432"
-    volumes: ["./config:/config"]
+    volumes:
+      - ./config:/config
+      # 一键更新需要宿主机 Docker 管理权限。仅需检查版本时可移除此行。
+      - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       postgres: {condition: service_healthy}
 
